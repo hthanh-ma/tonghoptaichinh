@@ -33,12 +33,13 @@ nav a.on{background:var(--bg);color:var(--ink)}
 #subnav a.on{color:var(--ink);border-bottom-color:var(--acc)}
 .cl{font:600 13px var(--sf);border-radius:999px;padding:6px 12px;border:1px solid rgb(255 255 255/.45);background:rgb(255 255 255/.12);color:var(--bink);cursor:pointer;min-height:32px}
 .cl.err{background:#a84a3d;border-color:#a84a3d}.cl.pending,.cl.saving{opacity:.85}
+body.locked #cl,body.locked #lockbtn{display:none!important}
 .demo{background:var(--acc);color:var(--accink);font-size:14px;padding:6px 0}
 .demo .wrap{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
 .demo button{background:transparent;border:1px solid var(--accink);color:var(--accink);border-radius:6px;padding:2px 10px;font:inherit;font-weight:600;cursor:pointer;min-height:32px}
 </style>
 <header>
-<div class="wrap top"><div class="brand">TỔNG HỢP TÀI CHÍNH<small id="co"></small></div><button id="cl" class="cl" data-act="cl-go" hidden></button></div>
+<div class="wrap top"><div class="brand">TỔNG HỢP TÀI CHÍNH<small id="co"></small></div><span style="display:flex;gap:8px"><button id="cl" class="cl" data-act="cl-go" hidden></button><button id="lockbtn" class="cl" data-act="lock-now" hidden title="Khoá web ngay">Khoá</button></span></div>
 <div class="wrap"><nav class="scroll" id="nav"></nav></div>
 </header>
 <nav id="subnav" aria-label="Mục con" hidden></nav>
@@ -135,6 +136,7 @@ input:focus-visible,select:focus-visible,button:focus-visible,a:focus-visible,te
 const K='qlbh.v1';
 var CLK='qlbh.cloud',CL=null,CLM={version:0,dirty:false},clTimer=null,clBusy=false,clSeq=0,clApplying=false,clState={s:'off',t:''};
 try{CL=JSON.parse(localStorage.getItem(CLK)||'null');CLM=JSON.parse(localStorage.getItem(CLK+'.meta')||'null')||CLM}catch(e){}
+var LKK='qlbh.lock',ENK='qlbh.enc',ENC=null,PW=null,LOCKED=!!localStorage.getItem(LKK),encSeq=0;
 const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const N=v=>{const n=+v;return isFinite(n)?n:0};
@@ -200,12 +202,12 @@ function sample(){
  ex.sort((a,b)=>a.date.localeCompare(b.date)).forEach(e=>{e.no=nn('PC',e.date);s.expenses.push(e)});
  return s}
 
-let S;try{S=JSON.parse(localStorage.getItem(K))}catch(e){}
-if(!S||!S.v)S=sample();
+let S;if(!LOCKED){try{S=JSON.parse(localStorage.getItem(K))}catch(e){}}
+if(LOCKED)S=blank();else if(!S||!S.v)S=sample();
 S.expenses=S.expenses||[];
 let warned=false;
-const saveLocal=()=>{try{localStorage.setItem(K,JSON.stringify(S))}catch(e){if(!warned){warned=true;toast('Trình duyệt không cho lưu — hãy dùng Sao lưu ra file')}}};
-const save=()=>{saveLocal();if(CL&&!clApplying){clSeq++;CLM.dirty=true;saveMeta();cloudSchedule()}};
+const saveLocal=()=>{if(LOCKED){if(ENC)encStore();return}try{localStorage.setItem(K,JSON.stringify(S))}catch(e){if(!warned){warned=true;toast('Trình duyệt không cho lưu — hãy dùng Sao lưu ra file')}}};
+const save=()=>{if(LOCKED&&!ENC)return;saveLocal();if(CL&&!clApplying){clSeq++;CLM.dirty=true;saveMeta();cloudSchedule()}};
 save();
 const nextNo=(p,d)=>{S.seq[p]=(S.seq[p]||0)+1;return `${p}-${(d||today()).slice(0,4)}-${String(S.seq[p]).padStart(4,'0')}`};
 
@@ -418,6 +420,37 @@ function saveExp(){const v={};$$('#mb [name]').forEach(x=>v[x.name]=x.value.trim
  const o={date:v.date||today(),cat:v.cat,vendor:v.vendor,desc:v.desc,inv:v.inv,amount:N(v.amount),vat:N(v.vat),paid:v.paid==='1',due:v.paid==='1'?'':v.due};
  if(M.id)Object.assign(S.expenses.find(x=>x.id===M.id),o);else S.expenses.push({id:uid(),no:nextNo('PC',o.date),...o});save();closeModal();render();toast('Đã lưu chi phí')}
 
+
+/* ---------- access lock (AES-GCM, key from password via PBKDF2) ---------- */
+const te=new TextEncoder(),td=new TextDecoder();
+const ab2b=b=>{const u=new Uint8Array(b);let s='';for(let i=0;i<u.length;i+=0x8000)s+=String.fromCharCode.apply(null,u.subarray(i,i+0x8000));return btoa(s)};
+const b2ab=t=>Uint8Array.from(atob(t),c=>c.charCodeAt(0));
+async function deriveKey(pw,salt,iter){const base=await crypto.subtle.importKey('raw',te.encode(pw),'PBKDF2',false,['deriveKey']);
+ return crypto.subtle.deriveKey({name:'PBKDF2',salt:b2ab(salt),iterations:iter,hash:'SHA-256'},base,{name:'AES-GCM',length:256},false,['encrypt','decrypt'])}
+async function encObj(key,o){const iv=crypto.getRandomValues(new Uint8Array(12));const ct=await crypto.subtle.encrypt({name:'AES-GCM',iv},key,te.encode(JSON.stringify(o)));return{iv:ab2b(iv),ct:ab2b(ct)}}
+async function decObj(key,b){const pt=await crypto.subtle.decrypt({name:'AES-GCM',iv:b2ab(b.iv)},key,b2ab(b.ct));return JSON.parse(td.decode(pt))}
+async function encStore(){const my=++encSeq,key=ENC,data=JSON.stringify(S);const blob=await encObj(key,JSON.parse(data));if(my!==encSeq||key!==ENC)return;try{localStorage.setItem(ENK,JSON.stringify(blob))}catch(e){toast('Không lưu được vào trình duyệt')}}
+function saveCL(){if(!CL){localStorage.removeItem(CLK);return}localStorage.setItem(CLK,JSON.stringify(ENC?{url:CL.url}:CL))}
+async function enableLock(pw){const salt=ab2b(crypto.getRandomValues(new Uint8Array(16))),iter=210000,key=await deriveKey(pw,salt,iter);
+ const meta={v:1,salt,iter,check:await encObj(key,'ok')};ENC=key;PW=pw;LOCKED=true;localStorage.setItem(LKK,JSON.stringify(meta));
+ localStorage.setItem(ENK,JSON.stringify(await encObj(key,S)));localStorage.removeItem(K);saveCL();try{sessionStorage.setItem('th.pw',pw)}catch(e){}paintLockBtn()}
+async function unlock(pw,quiet){const meta=JSON.parse(localStorage.getItem(LKK));let key;
+ try{key=await deriveKey(pw,meta.salt,meta.iter);await decObj(key,meta.check)}catch(e){if(!quiet)toast('Sai mật khẩu');return false}
+ const raw=localStorage.getItem(ENK);let data=null;try{data=raw?await decObj(key,JSON.parse(raw)):null}catch(e){}
+ S=data&&data.v?Object.assign(blank(),data):blank();S.expenses=S.expenses||[];ENC=key;PW=pw;if(CL)CL.key=pw;
+ try{sessionStorage.setItem('th.pw',pw)}catch(e){}document.body.classList.remove('locked');render();paintCl();paintLockBtn();afterUnlock();return true}
+function lockNow(){try{sessionStorage.removeItem('th.pw')}catch(e){}location.reload()}
+function paintLockBtn(){const b=$('#lockbtn');if(b)b.hidden=!ENC}
+function vLock(){return `<section class="hero" style="min-height:calc(100vh - 60px)"><div class="wrap" style="max-width:520px;margin-left:max(0px,calc((100% - 1240px)/2))"><h1>Nhập mật khẩu</h1><p class="sub">Web đã được khoá. Mật khẩu là mã bí mật Google Sheet của bạn${CL?'':' (hoặc mật khẩu bạn đã đặt)'}.</p>
+ <form id="lockform" style="display:flex;gap:8px;flex-wrap:wrap"><input id="lockpw" type="password" autocomplete="current-password" placeholder="Mật khẩu" style="flex:1 1 220px;background:#fff;color:#2f2a28" autofocus><button class="btn" style="background:#fff;color:#2f2a28;border-color:#fff">Mở khoá</button></form>
+ <p class="sub" style="margin-top:16px;font-size:14px"><a href="#" data-act="lock-forgot" style="color:inherit">Quên mật khẩu?</a></p></div></section>`}
+async function lockForgot(){if(await ask('Mật khẩu chính là dòng MA_BI_MAT trong code Apps Script — bạn có thể mở Apps Script để xem lại. Nếu vẫn muốn, có thể XOÁ dữ liệu đã mã hoá trên máy này rồi kết nối lại để tải từ Google Sheet. Xoá trên máy này?','Xoá trên máy này')){
+ [LKK,ENK,K,CLK,CLK+'.meta'].forEach(k=>localStorage.removeItem(k));try{sessionStorage.clear()}catch(e){}location.hash='';location.reload()}}
+let lastAct=Date.now();['click','keydown','touchstart'].forEach(ev=>addEventListener(ev,()=>lastAct=Date.now(),{passive:true}));
+setInterval(()=>{if(ENC&&Date.now()-lastAct>30*60*1000&&!(CL&&CLM.dirty))lockNow()},60000);
+async function changeSecret(){const np=($('#clnew')||{}).value||'';if(np.length<8)return toast('Mã mới cần ít nhất 8 ký tự');
+ const res=await (async()=>{const o=CL.key;CL.key=np;const r=await clFetch({action:'load',key:np});if(!r.ok)CL.key=o;return r})();
+ if(!res.ok)return toast('Mã mới chưa đúng với Apps Script: '+res.error);await enableLock(np);render();toast('Đã cập nhật mã bí mật và mật khẩu web')}
 /* ---------- Google Sheet sync ---------- */
 const GS_CODE="/**\n * TỔNG HỢP TÀI CHÍNH — cầu nối lưu dữ liệu vào Google Sheet\n *\n * Cách dùng:\n * 1. Mở Google Sheet mới → Tiện ích mở rộng → Apps Script.\n * 2. Xoá hết code mẫu, dán toàn bộ file này vào, đổi MA_BI_MAT bên dưới.\n * 3. Bấm Triển khai → Tùy chọn triển khai mới → Loại: Ứng dụng web.\n *    - Thực thi dưới dạng: Tôi\n *    - Người có quyền truy cập: Bất kỳ ai\n * 4. Copy \"URL ứng dụng web\" (kết thúc bằng /exec) dán vào web, mục Dữ liệu.\n */\n\n// ĐỔI mã này thành một chuỗi khó đoán (ít nhất 16 ký tự), và nhập đúng mã này trên web.\nconst MA_BI_MAT = 'doi-ma-nay-thanh-chuoi-kho-doan';\n\n// ID của Google Sheet dùng để lưu dữ liệu.\n// Lấy trong link Sheet: https://docs.google.com/spreadsheets/d/  \u003cID NẰM Ở ĐÂY>  /edit\n// Nếu bạn mở Apps Script từ trong Sheet (Tiện ích mở rộng → Apps Script) thì có thể để trống.\nconst SHEET_ID = '';\n\nconst DATA_SHEET = '_data';   // sheet ẩn chứa toàn bộ dữ liệu gốc (JSON) — không sửa tay\nconst CHUNK = 45000;           // mỗi ô Google Sheet chứa tối đa 50.000 ký tự\n\nfunction ss_() {\n  const ss = SHEET_ID ? SpreadsheetApp.openById(SHEET_ID) : SpreadsheetApp.getActive();\n  if (!ss) throw new Error('Chưa gắn Google Sheet: hãy điền SHEET_ID ở đầu code');\n  return ss;\n}\n\nfunction doGet() {\n  return ContentService.createTextOutput('Tổng hợp tài chính: cầu nối Google Sheet đang hoạt động.');\n}\n\nfunction load_() {\n  const props = PropertiesService.getScriptProperties();\n  const sh = ss_().getSheetByName(DATA_SHEET);\n  let data = null;\n  if (sh && sh.getLastRow() > 0) {\n    const json = sh.getRange(1, 1, sh.getLastRow(), 1).getValues().map(function (r) { return r[0]; }).join('');\n    if (json) data = JSON.parse(json);\n  }\n  return { ok: true, version: Number(props.getProperty('version') || 0), updatedAt: props.getProperty('updatedAt') || '', data: data };\n}\n\nfunction doPost(e) {\n  const lock = LockService.getScriptLock();\n  lock.waitLock(30000);\n  try {\n    const body = JSON.parse(e.postData.contents);\n    if (body.key !== MA_BI_MAT) return out_({ ok: false, error: 'Sai mã bí mật' });\n    if (body.action === 'load') return out_(load_());\n    const props = PropertiesService.getScriptProperties();\n    const current = Number(props.getProperty('version') || 0);\n    if (!body.force && Number(body.baseVersion) !== current) {\n      return out_({ ok: false, conflict: true, version: current, error: 'Dữ liệu trên Sheet đã được thay đổi từ thiết bị khác' });\n    }\n    if (!body.data || !Array.isArray(body.data.orders)) return out_({ ok: false, error: 'Dữ liệu gửi lên không hợp lệ' });\n\n    const ss = ss_();\n\n    // 1) Lưu dữ liệu gốc vào sheet ẩn, chia nhỏ theo ô\n    let sh = ss.getSheetByName(DATA_SHEET) || ss.insertSheet(DATA_SHEET);\n    const s = JSON.stringify(body.data), rows = [];\n    for (let i = 0; i \u003c s.length; i += CHUNK) rows.push([s.slice(i, i + CHUNK)]);\n    sh.clearContents();\n    sh.getRange(1, 1, rows.length, 1).setNumberFormat('@').setValues(rows);\n    if (!sh.isSheetHidden()) sh.hideSheet();\n\n    // 2) Ghi các bảng dễ đọc (chỉ để xem/lọc — sửa ở đây sẽ bị ghi đè lần lưu sau)\n    (body.tables || []).forEach(function (t) { writeTable_(ss, t[0], t[1]); });\n\n    const v = current + 1, now = new Date().toISOString();\n    props.setProperty('version', String(v));\n    props.setProperty('updatedAt', now);\n    return out_({ ok: true, version: v, updatedAt: now });\n  } catch (err) {\n    return out_({ ok: false, error: String(err) });\n  } finally {\n    lock.releaseLock();\n  }\n}\n\nfunction writeTable_(ss, name, rows) {\n  if (!name || !rows || !rows.length) return;\n  const width = rows.reduce(function (m, r) { return Math.max(m, r.length); }, 1);\n  const grid = rows.map(function (r) {\n    const x = r.slice(); while (x.length \u003c width) x.push('');\n    return x.map(function (v) { return v === null || v === undefined ? '' : v; });\n  });\n  const sh = ss.getSheetByName(name) || ss.insertSheet(name);\n  sh.clear();\n  sh.getRange(1, 1, grid.length, width).setNumberFormat('@').setValues(grid.map(function (r) { return r.map(function (v) { return typeof v === 'number' ? '' : String(v); }); }));\n  // ghi lại các ô số với định dạng có dấu ngăn cách\n  for (let c = 0; c \u003c width; c++) {\n    let hasNum = false, allInt = true;\n    for (let r = 0; r \u003c grid.length; r++) { const v = grid[r][c]; if (typeof v === 'number') { hasNum = true; if (!Number.isInteger(v)) allInt = false; } }\n    if (!hasNum) continue;\n    const col = grid.map(function (r) { return [r[c]]; });\n    sh.getRange(1, c + 1, grid.length, 1).setNumberFormat(allInt ? '#,##0' : '#,##0.00').setValues(col);\n  }\n  sh.setFrozenRows(1);\n  sh.getRange(1, 1, 1, width).setFontWeight('bold');\n}\n\nfunction out_(obj) {\n  return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);\n}\n";
 const inClaude=!!window.claude;
@@ -434,7 +467,7 @@ async function clFetch(body){const ac=new AbortController(),to=setTimeout(()=>ac
   try{return JSON.parse(t)}catch(_){return{ok:false,error:'Phản hồi không hợp lệ — kiểm tra lại URL và quyền truy cập "Bất kỳ ai"'}}}
  catch(e){return{ok:false,net:true,error:inClaude?'Trang xem trên Claude chặn kết nối ra ngoài — hãy mở web từ GitHub Pages hoặc file trên máy':'Không kết nối được (mất mạng hoặc URL sai)'}}finally{clearTimeout(to)}}
 function cloudSchedule(){clearTimeout(clTimer);setCl('pending');clTimer=setTimeout(()=>cloudPush(false),1500)}
-async function cloudPush(force){if(!CL)return;if(clBusy){clearTimeout(clTimer);clTimer=setTimeout(()=>cloudPush(force),1200);return}
+async function cloudPush(force){if(!CL||!CL.key||(LOCKED&&!ENC))return;if(clBusy){clearTimeout(clTimer);clTimer=setTimeout(()=>cloudPush(force),1200);return}
  clBusy=true;setCl('saving');const sent=clSeq;let res;
  try{res=await clFetch({action:'save',key:CL.key,baseVersion:CLM.version,force:!!force,data:S,tables:buildReport().map(t=>[t[0],t[1]])})}finally{clBusy=false}
  if(res.ok){CLM.version=res.version;CLM.dirty=clSeq!==sent;saveMeta();setCl(CLM.dirty?'pending':'ok',hhmm());if(CLM.dirty)cloudSchedule();return true}
@@ -446,7 +479,7 @@ async function resolveConflict(){setCl('load');const res=await clFetch({action:'
  if(await ask(`Dữ liệu trên Google Sheet vừa được thay đổi từ thiết bị khác${res.updatedAt?' (lúc '+new Date(res.updatedAt).toLocaleString('vi-VN')+')':''}. Dùng bản trên Sheet? Những thay đổi chưa lưu ở máy này sẽ bị bỏ.`,'Dùng bản trên Sheet')){applyRemote(res);toast('Đã tải bản mới nhất từ Google Sheet')}
  else if(await ask('Ghi đè Google Sheet bằng dữ liệu đang có ở máy này?','Ghi đè Sheet')){CLM.version=res.version;await cloudPush(true)}
  else setCl('err','chưa xử lý xung đột')}
-async function cloudPull(quiet){if(!CL||clBusy)return;setCl('load');const res=await clFetch({action:'load',key:CL.key});
+async function cloudPull(quiet){if(!CL||!CL.key||clBusy||(LOCKED&&!ENC))return;setCl('load');const res=await clFetch({action:'load',key:CL.key});
  if(!res.ok){setCl('err',res.error);if(!quiet)toast('Google Sheet: '+res.error);return}
  if(!res.data){await cloudPush(true);return}
  if(CLM.dirty){if(res.version===CLM.version)await cloudPush(false);else await resolveConflict();return}
@@ -457,7 +490,7 @@ async function connectWith(url,key){
  if(key.length<8)return toast('Nhập mã bí mật (giống trong Apps Script)');
  CL={url,key};setCl('load');const res=await clFetch({action:'load',key});
  if(!res.ok){CL=null;paintCl();return toast('Không kết nối được: '+res.error)}
- localStorage.setItem(CLK,JSON.stringify(CL));CLM={version:res.version,dirty:false};saveMeta();
+ if(!ENC||PW!==key)await enableLock(key);saveCL();CLM={version:res.version,dirty:false};saveMeta();
  const has=S.orders.length||S.customers.length||S.products.length||S.expenses.length;
  if(res.data&&(!has||S.sample)){applyRemote(res);toast(`Đã kết nối — tải ${res.data.orders.length} đơn, ${res.data.customers.length} khách hàng từ Google Sheet`)}
  else if(res.data){const d=res.data;if(await ask(`Trên Google Sheet đã có dữ liệu (${d.orders.length} đơn, ${d.customers.length} khách hàng). Tải về và dùng bản này? Dữ liệu đang có ở máy này sẽ được thay thế.`,'Tải về')){applyRemote(res);toast('Đã kết nối và tải dữ liệu từ Google Sheet')}
@@ -486,7 +519,10 @@ function vCloud(){return `<h2 style="font-size:22px;margin:6px 0 8px">Lưu trự
  <div class="note" id="clinfo">${clInfo()}</div>
  ${CL?`<div class="note" style="margin-top:0"><b>Thêm thiết bị mới:</b> bấm “Copy link cho thiết bị mới”, gửi link cho chính bạn (Zalo, email…), mở link trên máy mới là tự kết nối và tải dữ liệu. Link chứa mã bí mật — đừng gửi cho người khác.</div>
  <div class="acts" style="flex-wrap:wrap"><button class="btn p" data-act="cl-link">Copy link cho thiết bị mới</button><button class="btn" data-act="cl-push">Lưu lên Sheet ngay</button><button class="btn" data-act="cl-pull">Tải lại từ Sheet</button><button class="btn x" data-act="cl-off">Ngắt kết nối</button></div>
-  <input id="cllink" readonly hidden style="margin-top:8px"><p class="mute" style="font-size:14px;overflow-wrap:anywhere">URL: ${esc(CL.url)}</p>`
+  <input id="cllink" readonly hidden style="margin-top:8px">
+ <details style="margin-top:12px"><summary style="cursor:pointer;font-weight:600;min-height:40px;display:flex;align-items:center">Đổi mã bí mật / mật khẩu web</summary>
+ <p class="mute" style="font-size:14px">Đổi <code>MA_BI_MAT</code> trong Apps Script và triển khai phiên bản mới trước, rồi nhập mã mới ở đây. Mã này cũng là mật khẩu mở web.</p>
+ <div style="display:flex;gap:8px;flex-wrap:wrap"><input id="clnew" type="password" autocomplete="new-password" placeholder="Mã bí mật mới" style="flex:1 1 220px"><button class="btn" data-act="cl-secret">Cập nhật</button></div></details><p class="mute" style="font-size:14px;overflow-wrap:anywhere">URL: ${esc(CL.url)}</p>`
  :`${window.TH_CONFIG&&window.TH_CONFIG.scriptUrl?'<p class="mute" style="font-size:14px">URL đã được điền sẵn từ file config.js — chỉ cần nhập mã bí mật.</p>':''}<div class="fg" style="grid-template-columns:minmax(0,3fr) minmax(0,1fr)"><label>URL ứng dụng web (Apps Script)<input id="clurl" value="${esc((window.TH_CONFIG&&window.TH_CONFIG.scriptUrl)||'')}" placeholder="https://script.google.com/macros/s/…/exec"></label><label>Mã bí mật<input id="clkey" type="password" autocomplete="off"></label></div>
   <button class="btn p" data-act="cl-connect">Kết nối</button>`}
  <details style="margin-top:16px"><summary style="cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center">Hướng dẫn thiết lập (khoảng 5 phút)</summary>
@@ -504,13 +540,16 @@ function vCloud(){return `<h2 style="font-size:22px;margin:6px 0 8px">Lưu trự
 const VIEWS={'tong-quan':['Tổng quan',vDash],'don-hang':['Đơn hàng',vOrders],'cong-no':['Công nợ',vDebt],'chi-phi':['Chi phí',vExp],'kho':['Kho hàng',vStock],'khach-hang':['Khách hàng',vCust],'san-pham':['Sản phẩm',vProd],'du-lieu':['Dữ liệu',vData]};
 const cur=()=>VIEWS[location.hash.slice(1)]?location.hash.slice(1):'tong-quan';
 const GROUPS=[['Tổng quan',['tong-quan']],['Bán hàng',['don-hang','cong-no','khach-hang']],['Vận hành',['kho','san-pham','chi-phi']],['Dữ liệu',['du-lieu']]],LAST={};
-function render(){derive();const k=cur(),g=GROUPS.find(x=>x[1].includes(k));LAST[g[0]]=k;
+function render(){if(LOCKED&&!ENC){document.body.classList.add('locked');$('#nav').innerHTML='';$('#subnav').hidden=true;$('#demo').hidden=true;$('#co').textContent='';$('#view').innerHTML=vLock();setTimeout(()=>$('#lockpw')&&$('#lockpw').focus(),30);return}
+ derive();const k=cur(),g=GROUPS.find(x=>x[1].includes(k));LAST[g[0]]=k;
  $('#nav').innerHTML=GROUPS.map(([l,v])=>`<a href="#${LAST[l]||v[0]}"${v.includes(k)?' class="on" aria-current="page"':''}>${l}</a>`).join('');
  const sn=$('#subnav');sn.hidden=g[1].length<2;sn.innerHTML=g[1].length<2?'':`<div class="wrap scroll" style="display:flex;gap:4px">${g[1].map(h=>`<a href="#${h}"${h===k?' class="on" aria-current="page"':''}>${VIEWS[h][0]}</a>`).join('')}</div>`;
  $('#co').textContent=S.company||'';const gate=CFG_URL&&!CL&&!sessionStorage.getItem('th.skip')&&k==='tong-quan';$('#demo').hidden=!S.sample||gate;if(gate)$('#co').textContent='';$('#view').innerHTML=gate?vGate():VIEWS[k][1]()}
 function rerender(){const a=document.activeElement,id=a&&a.id,p=a&&a.selectionStart;render();if(id){const e=document.getElementById(id);if(e){e.focus();try{if(p!=null)e.setSelectionRange(p,p)}catch(_){}}}}
 addEventListener('hashchange',()=>{if(/^#ket-noi=/.test(location.hash)){handleSetupHash();return}render();scrollTo(0,0)});
-addEventListener('storage',e=>{if(e.key===CLK+'.meta'&&e.newValue){try{CLM=JSON.parse(e.newValue)}catch(_){}return}if(e.key===CLK){try{CL=JSON.parse(e.newValue||'null')}catch(_){}paintCl();return}if(e.key!==K||!e.newValue)return;try{S=JSON.parse(e.newValue);S.expenses=S.expenses||[]}catch(_){return}
+addEventListener('storage',e=>{if(e.key===CLK+'.meta'&&e.newValue){try{CLM=JSON.parse(e.newValue)}catch(_){}return}if(e.key===CLK){try{CL=JSON.parse(e.newValue||'null');if(CL&&!CL.key&&PW)CL.key=PW}catch(_){}paintCl();return}if(e.key===ENK&&e.newValue&&ENC){decObj(ENC,JSON.parse(e.newValue)).then(d=>{S=Object.assign(blank(),d);S.expenses=S.expenses||[];if($('#ov').classList.contains('on'))closeModal();render()}).catch(()=>{});return}
+ if(e.key===CLK){}
+ if(e.key!==K||!e.newValue)return;try{S=JSON.parse(e.newValue);S.expenses=S.expenses||[]}catch(_){return}
  if($('#ov').classList.contains('on')){closeModal();toast('Dữ liệu vừa thay đổi ở tab khác — form đã đóng để tránh ghi đè, hãy mở lại')}else toast('Đã cập nhật dữ liệu mới từ tab khác');render()});
 
 /* ---------- ui helpers ---------- */
@@ -776,7 +815,7 @@ const ACT={
  prod:id=>prodForm(id),'save-prod':()=>saveMaster(S.products,['price','priceUsd','vat','min','cost']),
  'del-prod':async id=>{if(S.orders.some(o=>o.lines.some(l=>l.pid===id))||S.receipts.some(r=>r.lines.some(l=>l.pid===id)))return toast('Sản phẩm đã có trong đơn hoặc phiếu nhập — không xoá được');const p=S.products.find(x=>x.id===id);if(await ask(`Xoá sản phẩm ${p.name}?`,'Xoá')){S.products=S.products.filter(x=>x.id!==id);save();render()}},
  xl:exportAll,'cl-connect':cloudConnect,'cl-push':()=>cloudPush(false),'cl-pull':()=>cloudPull(false),'cl-off':async()=>{if(await ask('Ngắt kết nối Google Sheet trên máy này? Dữ liệu trên Sheet và trên máy vẫn được giữ nguyên.','Ngắt kết nối'))cloudDisconnect()},
- 'cl-go':()=>{location.hash='du-lieu'},'cl-link':copySetupLink,'gate-skip':()=>{try{sessionStorage.setItem('th.skip','1')}catch(e){}location.hash='du-lieu';render()},'cl-copy':async()=>{try{await navigator.clipboard.writeText(GS_CODE);toast('Đã copy code Apps Script')}catch(e){toast('Không copy được — hãy chọn và copy thủ công trong khung code')}},
+ 'cl-go':()=>{location.hash='du-lieu'},'lock-now':lockNow,'lock-forgot':lockForgot,'cl-secret':changeSecret,'cl-link':copySetupLink,'gate-skip':()=>{try{sessionStorage.setItem('th.skip','1')}catch(e){}location.hash='du-lieu';render()},'cl-copy':async()=>{try{await navigator.clipboard.writeText(GS_CODE);toast('Đã copy code Apps Script')}catch(e){toast('Không copy được — hãy chọn và copy thủ công trong khung code')}},
  backup:()=>saveFile(`sao-luu-ban-hang-${today()}.json`,JSON.stringify(S,null,1)),
  restore:()=>$('#restore').click(),
  wipe:async()=>{if(await ask(S.sample?'Xoá dữ liệu mẫu để bắt đầu nhập dữ liệu thật?':'Xoá TOÀN BỘ dữ liệu? Không thể hoàn tác nếu chưa sao lưu.','Xoá')){const co=S.sample?'':S.company;S=blank();S.company=co;save();location.hash='du-lieu';render();toast('Đã xoá. Bắt đầu bằng việc thêm khách hàng và sản phẩm.')}},
@@ -785,6 +824,7 @@ const ACT={
 };
 document.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(!b)return;e.preventDefault();ACT[b.dataset.act]?.(b.dataset.id,b)});
 $('#ov').addEventListener('click',e=>{if(e.target.id==='ov')closeModal()});
+document.addEventListener('submit',async e=>{if(e.target.id!=='lockform')return;e.preventDefault();const v=$('#lockpw').value;if(v)await unlock(v)});
 document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='clkey'){e.preventDefault();cloudConnect();return}if(e.key==='Escape'){if($('#ask').classList.contains('on'))$('#askn').click();else if($('#ov').classList.contains('on'))closeModal()}});
 document.addEventListener('input',e=>{const t=e.target;
  if(t.dataset.f){F[t.dataset.f]=t.value;rerender();return}
@@ -796,7 +836,14 @@ $('#restore').addEventListener('change',async e=>{const f=e.target.files[0];e.ta
  try{const d=JSON.parse(await f.text());if(!d||!Array.isArray(d.orders)||!Array.isArray(d.customers))throw 0;
   if(await ask(`Khôi phục từ "${f.name}" (${d.orders.length} đơn, ${d.customers.length} khách)? Dữ liệu hiện tại sẽ bị thay thế.`,'Khôi phục')){S=Object.assign(blank(),d);save();render();toast('Đã khôi phục')}}
  catch(_){toast('File không hợp lệ')}});
-render();paintCl();handleSetupHash().then(h=>{if(!h&&CL)cloudPull(true)});
+function afterUnlock(){if(afterUnlock.done)return;afterUnlock.done=true;handleSetupHash().then(h=>{if(!h&&CL)cloudPull(true)})}
+Object.defineProperty(window,'__thS',{get:()=>(!LOCKED||ENC)?S:null});
+(async()=>{
+ if(LOCKED){let pw=null;try{pw=sessionStorage.getItem('th.pw')}catch(e){}
+  if(pw&&await unlock(pw,true))return;render();
+  if(/^#ket-noi=/.test(location.hash))toast('Mở khoá trước, sau đó link thiết lập không cần nữa');return}
+ if(CL&&CL.key){await enableLock(CL.key);toast('Web đã được khoá: lần sau mở web cần nhập mã bí mật Google Sheet')}
+ render();paintCl();paintLockBtn();afterUnlock()})();
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&CL&&!CLM.dirty&&!clBusy)cloudPull(true)});
 addEventListener('beforeunload',e=>{if(CL&&CLM.dirty){e.preventDefault();e.returnValue=''}});
 }
