@@ -401,17 +401,18 @@ const cosText=p=>{const c=cosState(p);return !c?'':c.st==='exp'?'Đã hết hạ
 function cosAlerts(){return S.products.map(p=>({p,c:cosState(p)})).filter(x=>x.c&&x.c.st!=='ok').sort((a,b)=>a.p.cosExp.localeCompare(b.p.cosExp))}
 const readB64=f=>new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(String(r.result).split(',')[1]);r.onerror=()=>no(r.error);r.readAsDataURL(f)});
 const FSLOTS=[{k:'cosFile',label:'Giấy công bố mỹ phẩm',tag:'Công bố'},{k:'msdsFile',label:'MSDS — phiếu an toàn hoá chất',tag:'MSDS'}];
-function fileSlot(f,p){const x=p[f.k];return `<div style="grid-column:1/-1"><span style="font-size:13px;color:var(--mute);font-weight:500">${f.label} (PDF hoặc ảnh, tối đa 10 MB)</span>
+function fileSlot(f,p){const x=p[f.k];return `<div style="grid-column:1/-1"><span style="font-size:13px;color:var(--mute);font-weight:500">${f.label} (PDF hoặc ảnh, tối đa 15 MB)</span>
  <div id="cur-${f.k}" style="margin:4px 0 6px">${x&&x.url?`<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.name||'Mở file')}</a> <span class="mute" style="font-size:13px">· tải lên ${vd(x.at||'')}</span> <button class="btn s x" data-act="file-rm" data-k="${f.k}">Gỡ file</button>`:'<span class="mute" style="font-size:14px">Chưa có file</span>'}</div>
  <input type="file" id="in-${f.k}" accept="application/pdf,image/*" style="padding:8px"></div>`}
 async function saveProd(){const nums=['price','priceUsd','vat','min','cost'],old=M.id&&S.products.find(x=>x.id===M.id),extra={},rm=M.rm||{},trash=[];
  const picks=FSLOTS.map(f=>({f,file:($('#in-'+f.k)||{}).files?.[0]})).filter(x=>x.file);
  if(picks.length&&(!CL||!CL.key))return toast('Cần kết nối Google Sheet (mục Dữ liệu) để lưu file lên Google Drive');
- for(const x of picks)if(x.file.size>10*1024*1024)return toast(x.f.label+': file lớn hơn 10 MB — hãy nén hoặc chụp lại nhỏ hơn');
+ for(const x of picks)if(x.file.size>15*1024*1024)return toast(x.f.label+': file lớn hơn 15 MB — hãy nén hoặc chụp lại nhỏ hơn');
  FSLOTS.forEach(f=>{if(rm[f.k])extra[f.k]=null});
  const code=(($('#mb [name=code]')||{}).value||'SP').trim(),btn=$('[data-act=save-prod]');
  for(const x of picks){if(btn){btn.disabled=true;btn.textContent='Đang tải '+x.f.tag+' lên…'}
   let res;try{res=await clFetch({action:'upload',key:CL.key,name:`${code} - ${x.f.tag} - ${x.file.name}`,mime:x.file.type||'application/octet-stream',b64:await readB64(x.file)})}catch(e){res={ok:false,error:String(e)}}
+  if(!res.ok&&res.conflict){if(btn){btn.disabled=false;btn.textContent='Lưu'}await ask('Apps Script trên Google đang chạy bản code cũ, chưa có chức năng lưu file. Hãy dán Code.gs mới (có trong mục Dữ liệu → Hướng dẫn thiết lập), chạy hàm capQuyen, rồi Triển khai → Quản lý triển khai → Chỉnh sửa → Phiên bản mới.','Đã hiểu');return}
   if(!res.ok){if(btn){btn.disabled=false;btn.textContent='Lưu'}return toast('Không tải được '+x.f.tag+': '+res.error+(/DriveApp|quyền|permission/i.test(String(res.error))?' — hãy chạy hàm capQuyen trong Apps Script để cấp quyền Google Drive':''))}
   extra[x.f.k]={id:res.id,url:res.url,name:x.file.name,size:x.file.size,at:today()}}
  if(btn){btn.disabled=false;btn.textContent='Lưu'}
