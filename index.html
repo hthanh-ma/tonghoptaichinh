@@ -152,6 +152,9 @@ const addD=(s,n)=>{const d=pd(s);d.setDate(d.getDate()+N(n));return iso(d)};
 const diff=(a,b)=>Math.round((pd(b)-pd(a))/864e5);
 const vd=s=>s?s.split('-').reverse().join('/'):'';
 const uid=()=>Math.random().toString(36).slice(2,9)+Date.now().toString(36).slice(-5);
+const CO_DEF={name:'CÔNG TY TNHH ONEIROS',tax:'0318587478',addr:'57 Nguyễn Chế Nghĩa, Phường Phú Định, TP.HCM.'};
+function ensureCompany(){let ch=false;if(!S.company||S.company==='Công ty TNHH Thương mại Mẫu'){S.company=CO_DEF.name;ch=true}if(!S.companyTax){S.companyTax=CO_DEF.tax;ch=true}if(!S.companyAddr){S.companyAddr=CO_DEF.addr;ch=true}if(ch)save()}
+const coLine=()=>[S.companyTax?'MST: '+S.companyTax:'',S.companyAddr?'Địa chỉ: '+S.companyAddr:''].filter(Boolean).join('  ·  ');
 const blank=()=>({v:1,company:'',sample:false,customers:[],products:[],orders:[],payments:[],receipts:[],adjusts:[],expenses:[],plans:[],seq:{}});
 const VAT=[0,5,8,10];
 
@@ -163,7 +166,7 @@ function tot(o){let sub=0;const L=o.lines.map(l=>{const x=N(l.qty)*N(l.price)*(1
 const isU=o=>o&&o.cur==='USD',rk=o=>isU(o)?N(o.rate):1;
 
 function sample(){
- const s=blank();s.sample=true;s.company='Công ty TNHH Thương mại Mẫu';
+ const s=blank();s.sample=true;s.company=CO_DEF.name;s.companyTax=CO_DEF.tax;s.companyAddr=CO_DEF.addr;
  let x=20261;const r=()=>(x=x*16807%2147483647)/2147483647,ri=(a,b)=>a+Math.floor(r()*(b-a+1));
  const T=today(),nn=(p,d)=>{s.seq[p]=(s.seq[p]||0)+1;return `${p}-${d.slice(0,4)}-${String(s.seq[p]).padStart(4,'0')}`};
  s.customers=[['KH001','Công ty TNHH Minh Phát','0312345678','028 3822 1111','Quận 7, TP.HCM','Anh Tuấn',30,500e6,'ketoan@minhphat.vn',3],
@@ -446,7 +449,8 @@ function vProd(){const q=F.pq.trim().toLowerCase(),L=S.products.filter(p=>!q||(p
  ${L.map(p=>{const g=p.type!=='service';return `<tr><td>${esc(p.code)}</td><td><a href="#" data-act="prod" data-id="${p.id}">${esc(p.name)}</a>${p.topNotes||p.midNotes||p.baseNotes?`<br><span class="mute" style="font-size:13px">${[['Đầu',p.topNotes],['Giữa',p.midNotes],['Cuối',p.baseNotes]].filter(x=>x[1]).map(x=>x[0]+': '+esc(x[1])).join(' · ')}</span>`:''}</td><td style="font-variant-numeric:tabular-nums">${esc(p.barcode||'')}</td><td style="font-size:14px">${p.cosNo?esc(p.cosNo):''}${p.cosExp?`<br>HH ${vd(p.cosExp)} ${costag(p)}`:''}${[p.cosFile&&p.cosFile.url?`<a href="${esc(p.cosFile.url)}" target="_blank" rel="noopener" style="font-weight:400">Xem giấy</a>`:'',p.msdsFile&&p.msdsFile.url?`<a href="${esc(p.msdsFile.url)}" target="_blank" rel="noopener" style="font-weight:400">MSDS</a>`:''].filter(Boolean).map(x=>'<br>'+x).join('')}</td><td>${g?'Hàng hoá':'Dịch vụ'}</td><td>${esc(p.unit)}</td><td class="n">${money(p.price)}</td><td class="n">${N(p.priceUsd)?usd(p.priceUsd):'—'}</td><td class="n">${N(p.vat)}%</td><td class="n${g&&D.stock[p.id]<=N(p.min)?' bad':''}">${g?qf(D.stock[p.id]):'—'}</td><td class="n">${g?money(D.avg[p.id]):'—'}</td><td><button class="btn s x" data-act="del-prod" data-id="${p.id}">Xoá</button></td></tr>`}).join('')}</tbody></table></div>`:'<p class="empty">Chưa có sản phẩm.</p>'}</div>`}
 
 function vData(){return `<div class="wrap" style="max-width:820px;margin-left:max(0px,calc((100% - 1240px)/2))"><div class="head"><h1>Dữ liệu và cài đặt</h1></div>
- <label style="display:flex;flex-direction:column;gap:4px;font-weight:600;margin-bottom:24px">Tên công ty hiển thị<input id="company" value="${esc(S.company)}" placeholder="Ví dụ: Công ty TNHH ABC"></label>
+ <h2 style="font-size:22px;margin:6px 0 8px">Thông tin công ty</h2><p class="mute" style="margin-top:0">Hiện ở đầu trang và trên các file Excel (đề nghị xuất hoá đơn, đối chiếu công nợ).</p>
+ <div class="fg" style="grid-template-columns:minmax(0,2fr) minmax(0,1fr);margin-bottom:28px"><label>Tên công ty<input id="company" value="${esc(S.company)}"></label><label>Mã số thuế<input id="companyTax" value="${esc(S.companyTax||'')}" inputmode="numeric"></label><label style="grid-column:1/-1">Địa chỉ<input id="companyAddr" value="${esc(S.companyAddr||'')}"></label></div>
  ${vCloud()}
  <h2 style="font-size:22px;margin:30px 0 8px">Xuất Excel</h2><p class="mute">Một file gồm các sheet: đơn hàng, chi tiết đơn, phiếu thu, công nợ theo tuổi nợ, chi phí, tồn kho, phiếu nhập, khách hàng, sản phẩm.</p>
  <button class="btn p" data-act="xl">Xuất báo cáo Excel</button>
@@ -624,7 +628,7 @@ const VIEWS={'tong-quan':['Tổng quan',vDash],'don-hang':['Đơn hàng',vOrders
 const cur=()=>VIEWS[location.hash.slice(1)]?location.hash.slice(1):'tong-quan';
 const GROUPS=[['Tổng quan',['tong-quan']],['Bán hàng',['don-hang','cong-no','khach-hang']],['Vận hành',['kho','san-pham','chi-phi']],['Dữ liệu',['du-lieu']]],LAST={};
 function render(){if(LOCKED&&!ENC){document.body.classList.add('locked');$('#nav').innerHTML='';$('#subnav').hidden=true;$('#demo').hidden=true;$('#co').textContent='';$('#view').innerHTML=vLock();setTimeout(()=>$('#lockpw')&&$('#lockpw').focus(),30);return}
- derive();const k=cur(),g=GROUPS.find(x=>x[1].includes(k));LAST[g[0]]=k;
+ ensureCompany();derive();const k=cur(),g=GROUPS.find(x=>x[1].includes(k));LAST[g[0]]=k;
  $('#nav').innerHTML=GROUPS.map(([l,v])=>`<a href="#${LAST[l]||v[0]}"${v.includes(k)?' class="on" aria-current="page"':''}>${l}</a>`).join('');
  const sn=$('#subnav');sn.hidden=g[1].length<2;sn.innerHTML=g[1].length<2?'':`<div class="wrap scroll" style="display:flex;gap:4px">${g[1].map(h=>`<a href="#${h}"${h===k?' class="on" aria-current="page"':''}>${VIEWS[h][0]}</a>`).join('')}</div>`;
  $('#co').textContent=S.company||'';const gate=CFG_URL&&!CL&&!sessionStorage.getItem('th.skip')&&k==='tong-quan';$('#demo').hidden=!S.sample||gate;if(gate)$('#co').textContent='';$('#view').innerHTML=gate?vGate():VIEWS[k][1]()}
@@ -819,7 +823,7 @@ async function saveFile(name,data){
  if(window.claude){toast('Chế độ xem này không cho tải file. Hãy mở trang trên máy tính.');return}
  const b=data instanceof Blob?data:new Blob([data]),a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),5e3);toast('Đã tải '+name)}
 let XL=null;const loadXL=()=>window.XLSX?Promise.resolve(window.XLSX):XL||(XL=new Promise((ok,no)=>{const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';s.onload=()=>ok(window.XLSX);s.onerror=()=>{XL=null;no(new Error('load'))};document.head.append(s)}));
-async function writeXL(name,sheets){let X;try{X=await loadXL()}catch(e){return toast('Không tải được thư viện Excel — kiểm tra kết nối mạng')}
+async function writeXL(name,sheets){if(await xjSave(name,wb=>sheets.forEach(([n,rows,w,o])=>xTable(wb.addWorksheet(String(n).slice(0,31)),rows,w,o||{}))))return;let X;try{X=await loadXL()}catch(e){return toast('Không tải được thư viện Excel — kiểm tra kết nối mạng')}
  const wb=X.utils.book_new();sheets.forEach(([n,rows,w])=>{const ws=X.utils.aoa_to_sheet(rows);for(const k in ws){const c=ws[k];if(k[0]!=='!'&&c&&c.t==='n')c.z=Number.isInteger(c.v)?'#,##0':'#,##0.00'}if(w)ws['!cols']=w.map(c=>({wch:c}));X.utils.book_append_sheet(wb,ws,n)});
  await saveFile(name,new Blob([X.write(wb,{bookType:'xlsx',type:'array'})]))}
 function buildReport(){derive();const sn=x=>ST[x.st][0];
@@ -852,7 +856,7 @@ function invData(o){const c=D.C[o.cid]||{},U=isU(o),T=tot(o),R=n=>U?Math.round(n
  const byRate={};lines.forEach(l=>{if(U)return;byRate[l.vr]=byRate[l.vr]||{base:0,tax:0};byRate[l.vr].base+=l.base;byRate[l.vr].tax+=l.tax});
  return{c,U,T,R,buyer,lines,extra,byRate}}
 function invSheet(o){const{U,T,R,buyer,lines,extra,byRate}=invData(o),cu=U?'USD':'VNĐ',rows=[];
- rows.push([S.company||''],['THÔNG TIN ĐỀ NGHỊ XUẤT HOÁ ĐƠN'],[],['Số đơn hàng',o.no],['Ngày đơn hàng',vd(o.date)],['Hạn thanh toán',vd(o.due)],['Đơn vị tiền tệ',cu]);
+ rows.push([S.company||''],[coLine()],['THÔNG TIN ĐỀ NGHỊ XUẤT HOÁ ĐƠN'],[],['Số đơn hàng',o.no],['Ngày đơn hàng',vd(o.date)],['Hạn thanh toán',vd(o.due)],['Đơn vị tiền tệ',cu]);
  if(U)rows.push(['Tỷ giá (VNĐ/USD)',N(o.rate)]);
  rows.push([],['THÔNG TIN NGƯỜI MUA'],...buyer,[],['NỘI DUNG HOÁ ĐƠN'],
   ['STT','Tên hàng hoá, dịch vụ','ĐVT','Số lượng','Đơn giá ('+cu+')','Thành tiền ('+cu+')','Giá tính thuế ('+cu+')','Thuế suất','Tiền thuế GTGT ('+cu+')']);
@@ -866,7 +870,65 @@ function invSheet(o){const{U,T,R,buyer,lines,extra,byRate}=invData(o),cu=U?'USD'
  if(!U)rows.push(['Tổng tiền thuế GTGT',R(T.vat)]);if(T.ship)rows.push(['Phí vận chuyển',R(T.ship)]);
  rows.push(['TỔNG CỘNG THANH TOÁN ('+cu+')',T.total]);if(U&&N(o.rate))rows.push(['Quy đổi VNĐ',Math.round(T.total*N(o.rate))]);
  return rows}
-function exportInv(id){derive();const o=S.orders.find(x=>x.id===id);if(!o)return;
+
+/* ---------- styled Excel (ExcelJS) ---------- */
+let XJ=null;const loadXJ=()=>window.ExcelJS?Promise.resolve(window.ExcelJS):XJ||(XJ=new Promise((ok,no)=>{const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js';s.onload=()=>window.ExcelJS?ok(window.ExcelJS):no(new Error('load'));s.onerror=()=>{XJ=null;no(new Error('load'))};document.head.append(s)}));
+const XC={ink:'FF5E5653',slate:'FF6B7C98',taupe:'FFAB978C',light:'FFE9E6E7',zebra:'FFF7F5F5',line:'FFD9D3D1',white:'FFFFFFFF',dark:'FF2B2624',mute:'FF7B7F8A'};
+const xFont=(o={})=>({name:'Arial',size:10,color:{argb:XC.ink},...o});
+const xFill=c=>({type:'pattern',pattern:'solid',fgColor:{argb:c}});
+const xBorder=()=>{const b={style:'thin',color:{argb:XC.line}};return{top:b,left:b,bottom:b,right:b}};
+const xNum=v=>Number.isInteger(v)?'#,##0':'#,##0.00';
+function xPage(ws,land){ws.pageSetup={paperSize:9,orientation:land?'landscape':'portrait',fitToPage:true,fitToWidth:1,fitToHeight:0,horizontalCentered:true,margins:{left:.4,right:.4,top:.5,bottom:.5,header:.2,footer:.2}};ws.headerFooter={oddFooter:'&CTrang &P / &N'}}
+function xTable(ws,rows,widths,o={}){const h=o.head??0;ws.columns=(widths||rows[0].map(()=>14)).map(w=>({width:w}));
+ rows.forEach((r,i)=>{const row=ws.addRow(r);row.font=xFont();
+  if(i<h){row.font=xFont({bold:i===0,size:i===0?13:10});return}
+  if(i===h){row.height=30;row.eachCell({includeEmpty:true},(c,ci)=>{if(ci>r.length)return;c.font=xFont({bold:true,color:{argb:XC.white}});c.fill=xFill(XC.ink);c.alignment={vertical:'middle',horizontal:'center',wrapText:true};c.border=xBorder()});return}
+  row.eachCell({includeEmpty:true},(c,ci)=>{if(ci>Math.max(r.length,rows[h].length))return;c.border=xBorder();if((i-h)%2===0)c.fill=xFill(XC.zebra);
+   if(typeof c.value==='number'){c.numFmt=xNum(c.value);c.alignment={horizontal:'right',vertical:'top'}}else c.alignment={vertical:'top',wrapText:true}})});
+ if(rows.length>h+1){ws.views=[{state:'frozen',ySplit:h+1,showGridLines:false}];ws.autoFilter={from:{row:h+1,column:1},to:{row:h+1,column:rows[h].length}}}
+ xPage(ws,rows[h]&&rows[h].length>9)}
+function xInvoice(wb,o,name){const{c,U,T,R,lines,extra,byRate}=invData(o),cu=U?'USD':'VNĐ',nf=U?'#,##0.00':'#,##0',ws=wb.addWorksheet(String(name||o.no).slice(0,31),{views:[{showGridLines:false}]});
+ ws.columns=[6,38,8,9,15,17,17,10,16].map(w=>({width:w}));const W=9;
+ const put=(r,c1,c2,v,st={})=>{if(c2>c1)ws.mergeCells(r,c1,r,c2);const cell=ws.getCell(r,c1);cell.value=v;Object.assign(cell,st);return cell};
+ let r=1;
+ put(r,1,W,S.company||'',{font:xFont({bold:true,size:13}),alignment:{vertical:'middle'}});ws.getRow(r).height=22;r++;
+ if(coLine()){put(r,1,W,coLine(),{font:xFont({color:{argb:XC.mute}}),alignment:{wrapText:true,vertical:'top'}});ws.getRow(r).height=18;r++}r++;
+ put(r,1,W,'ĐỀ NGHỊ XUẤT HOÁ ĐƠN',{font:xFont({bold:true,size:16,color:{argb:XC.white}}),fill:xFill(XC.slate),alignment:{horizontal:'center',vertical:'middle'}});ws.getRow(r).height=34;r++;
+ put(r,1,W,`Số đơn ${o.no}  ·  Ngày ${vd(o.date)}  ·  Tiền tệ ${cu}${U?`  ·  Tỷ giá ${money(o.rate)} đ/USD`:''}`,{font:xFont({color:{argb:XC.mute}}),alignment:{horizontal:'center'}});r+=2;
+ const L=[['Tên đơn vị',c.company||c.name||''],['Người mua hàng',c.contact||c.name||''],['Mã số thuế',c.tax||''],['Địa chỉ',c.addr||''],['Email nhận HĐ',c.email||''],['Điện thoại',c.phone||'']];
+ const Rt=[['Số đơn hàng',o.no],['Ngày đơn hàng',vd(o.date)],['Hạn thanh toán',vd(o.due)],['Mã khách hàng',c.code||''],['Giao hàng tới',c.whAddr||c.addr||''],['Người nhận hàng',c.whContact||'']];
+ put(r,1,5,'THÔNG TIN NGƯỜI MUA',{font:xFont({bold:true}),fill:xFill(XC.light)});put(r,6,W,'THÔNG TIN ĐƠN HÀNG',{font:xFont({bold:true}),fill:xFill(XC.light)});ws.getRow(r).height=20;r++;
+ const rich=(k,v)=>({richText:[{text:k+': ',font:xFont({color:{argb:XC.mute}})},{text:String(v||'—'),font:xFont({bold:true})}]});
+ for(let i=0;i<6;i++){const a=L[i],b=Rt[i];put(r,1,5,rich(a[0],a[1]),{alignment:{wrapText:true,vertical:'top'}});put(r,6,W,rich(b[0],b[1]),{alignment:{wrapText:true,vertical:'top'}});
+  const len=Math.max((a[0]+a[1]).length/70,(b[0]+String(b[1])).length/48);ws.getRow(r).height=Math.max(18,Math.ceil(len)*14+4);r++}
+ r++;
+ const head=['STT','Tên hàng hoá, dịch vụ','ĐVT','Số lượng',`Đơn giá (${cu})`,`Thành tiền (${cu})`,`Giá tính thuế (${cu})`,'Thuế suất',`Tiền thuế GTGT (${cu})`];
+ head.forEach((h,i)=>{const cell=ws.getCell(r,i+1);cell.value=h;cell.font=xFont({bold:true,color:{argb:XC.white}});cell.fill=xFill(XC.ink);cell.alignment={horizontal:'center',vertical:'middle',wrapText:true};cell.border=xBorder()});ws.getRow(r).height=32;r++;
+ const body=lines.map(l=>[l.stt,l.name,l.unit,l.qty,l.price,l.amt,l.base,l.vat,l.tax]);
+ body.forEach((vals,k)=>{vals.forEach((v,i)=>{const cell=ws.getCell(r,i+1);cell.value=v===''?null:v;cell.font=xFont();cell.border=xBorder();if(k%2)cell.fill=xFill(XC.zebra);
+   cell.alignment=i===1?{wrapText:true,vertical:'top'}:{horizontal:i===0||i===2||i===7?'center':'right',vertical:'top'};
+   if(typeof v==='number'&&i>=4)cell.numFmt=i===4?(U?'#,##0.00':'#,##0.##'):nf;else if(i===3)cell.numFmt='#,##0.##'});
+  ws.getRow(r).height=Math.max(18,Math.ceil(String(vals[1]).length/40)*14+4);r++});
+ const special=(label,amt,sign,vat)=>{[1,2,3,4,5,6,7,8,9].forEach(i=>{const cell=ws.getCell(r,i);cell.border=xBorder();cell.font=xFont({italic:true,color:{argb:'FF7A6355'}})});
+  ws.getCell(r,2).value=label;ws.getCell(r,2).alignment={wrapText:true};const a=ws.getCell(r,6);a.value=amt;a.numFmt=(sign||'')+nf;a.alignment={horizontal:'right'};if(vat){ws.getCell(r,8).value=vat;ws.getCell(r,8).alignment={horizontal:'center'}}r++};
+ extra.forEach(e=>special(e[1],e[2],'"−"'));if(T.ship)special('Chi phí vận chuyển',R(T.ship),'','KCT');
+ r++;
+ const sum=(label,v,st={})=>{put(r,5,8,label,{font:xFont(st.font||{}),alignment:{horizontal:'right',vertical:'middle'},...(st.fill?{fill:st.fill}:{})});const cell=ws.getCell(r,9);cell.value=v;cell.numFmt=typeof v==='number'?nf:'@';cell.font=xFont(st.font||{bold:true});cell.alignment={horizontal:'right',vertical:'middle'};if(st.fill)cell.fill=st.fill;cell.border={bottom:{style:'thin',color:{argb:XC.line}}};ws.getRow(r).height=st.h||18;r++};
+ sum('Cộng tiền hàng',R(T.base));if(T.ck)sum('Chiết khấu thương mại',-R(T.ck));sum('Giá tính thuế',R(T.net));
+ if(U)sum('Thuế GTGT','KCT / 0% — kế toán xác định',{font:{italic:true}});else{Object.keys(byRate).sort((a,b)=>b-a).forEach(k=>sum(`Thuế GTGT ${k}% (trên ${money(byRate[k].base)})`,Math.round(byRate[k].tax),{font:{}}));sum('Tổng tiền thuế GTGT',R(T.vat))}
+ if(T.ship)sum('Phí vận chuyển',R(T.ship));
+ sum(`TỔNG CỘNG THANH TOÁN (${cu})`,T.total,{font:{bold:true,size:12,color:{argb:XC.dark}},fill:xFill(XC.taupe),h:26});
+ if(U&&N(o.rate))sum('Quy đổi VNĐ',Math.round(T.total*N(o.rate)),{font:{color:{argb:XC.mute}}});
+ r++;const notes=[];if(N(o.disc))notes.push(`Đơn giá đã trừ chiết khấu theo khách ${qf(N(o.disc))}%.`);if(T.ck&&o.ckProg)notes.push(`CKTM thuộc chương trình: ${o.ckProg}.`);if(o.einv)notes.push(`Số HĐĐT đã ghi nhận: ${o.einv}.`);
+ if(notes.length){put(r,1,W,'Ghi chú: '+notes.join(' '),{font:xFont({italic:true,color:{argb:XC.mute}}),alignment:{wrapText:true}});ws.getRow(r).height=Math.max(18,Math.ceil(notes.join(' ').length/110)*14+4);r++}
+ r++;put(r,1,4,'Người lập',{font:xFont({bold:true}),alignment:{horizontal:'center'}});put(r,6,W,'Kế toán',{font:xFont({bold:true}),alignment:{horizontal:'center'}});r++;
+ put(r,1,4,'(Ký, ghi rõ họ tên)',{font:xFont({italic:true,color:{argb:XC.mute}}),alignment:{horizontal:'center'}});put(r,6,W,'(Ký, ghi rõ họ tên)',{font:xFont({italic:true,color:{argb:XC.mute}}),alignment:{horizontal:'center'}});r+=4;
+ put(r,1,W,`Xuất ngày ${vd(today())} từ Tổng hợp tài chính`,{font:xFont({size:8,color:{argb:XC.mute}}),alignment:{horizontal:'right'}});
+ xPage(ws,false);ws.pageSetup.printArea=`A1:I${r}`;return ws}
+async function xjSave(name,build){let EX;try{EX=await loadXJ()}catch(e){return false}
+ const wb=new EX.Workbook();wb.creator='Tổng hợp tài chính';wb.created=new Date();build(wb);const buf=await wb.xlsx.writeBuffer();await saveFile(name,new Blob([buf]));return true}
+async function exportInv(id){derive();const o=S.orders.find(x=>x.id===id);if(!o)return;toast('Đang tạo file Excel…');
+ if(await xjSave(`de-nghi-xuat-hd-${o.no}.xlsx`,wb=>xInvoice(wb,o)))return;
  writeXL(`de-nghi-xuat-hd-${o.no}.xlsx`,[[o.no,invSheet(o),[30,40,8,10,14,16,16,10,16]]])}
 function exportInvBatch(){derive();const L=filteredOrders().filter(o=>o.status==='issued');if(!L.length)return toast('Không có đơn đã xuất trong danh sách đang lọc');
  const hd=[['Số đơn','Ngày','Mã KH','Tên đơn vị mua hàng','Người mua hàng','Mã số thuế','Địa chỉ','Email nhận HĐ','Tiền tệ','Tỷ giá','Tiền hàng','CKTM','Hạng mục CKTM','Giá tính thuế','Thuế GTGT','Phí vận chuyển','Tổng thanh toán','Quy đổi VNĐ','Số HĐĐT']];
@@ -877,10 +939,12 @@ function exportInvBatch(){derive();const L=filteredOrders().filter(o=>o.status==
   lines.forEach(l=>dt.push([...bb,l.stt,l.name,l.unit,l.qty,l.price,l.amt,l.base,l.vat,l.tax]));
   extra.forEach(e=>dt.push([...bb,'',e[1],'','','',e[2],'','','']));
   if(T.ship)dt.push([...bb,'','Chi phí vận chuyển','','','',R(T.ship),'','KCT',''])});
+ const fn=`de-nghi-xuat-hd-${L.length}-don-${today()}.xlsx`,SH=[['Hoá đơn',hd,[14,11,8,32,18,13,30,24,7,9,14,12,20,14,12,12,14,14,10]],['Chi tiết dòng',dt,[14,11,8,32,13,30,24,7,5,36,7,9,14,14,14,9,14]]];toast(`Đang xuất ${L.length} đơn…`);
+ xjSave(fn,wb=>{SH.forEach(([n,rows,w])=>xTable(wb.addWorksheet(n),rows,w));if(L.length<=60)L.slice().sort((a,b)=>a.date.localeCompare(b.date)||a.no.localeCompare(b.no)).forEach(o=>xInvoice(wb,o))}).then(okk=>{if(!okk)writeXL(fn,SH)});return;
  writeXL(`de-nghi-xuat-hd-${L.length}-don-${today()}.xlsx`,[['Hoá đơn',hd,[14,11,8,32,18,13,30,24,7,9,14,12,20,14,12,12,14,14,10]],['Chi tiết dòng',dt,[14,11,8,32,13,30,24,7,5,36,7,9,14,14,14,9,14]]]);toast(`Đang xuất ${L.length} đơn`)}
 function exportStmt(){const x=stmtData(),c=D.C[M.cid]||{};
- const rows=[[S.company||''],['BIÊN BẢN ĐỐI CHIẾU CÔNG NỢ'],[`Khách hàng: ${c.name||''}${c.company&&c.company!==c.name?' — '+c.company:''}${c.tax?' — MST '+c.tax:''}${c.email?' — '+c.email:''}`],[`Từ ngày ${vd(M.from)} đến ngày ${vd(M.to)}`],[],['Ngày','Chứng từ','Diễn giải','Phát sinh nợ','Đã thu','Số dư'],['','','Số dư đầu kỳ','','',x.open],...x.R.map(r=>[vd(r[0]),r[1],r[2],r[3]||'',r[4]||'',r[5]]),['','','Cộng phát sinh',x.dr,x.cr,''],['','','Số dư cuối kỳ','','',x.close]];
- writeXL(`doi-chieu-${c.code||'kh'}-${M.to}.xlsx`,[['Đối chiếu',rows,[12,15,40,15,15,15]]])}
+ const rows=[[S.company||''],[coLine()],['BIÊN BẢN ĐỐI CHIẾU CÔNG NỢ'],[`Khách hàng: ${c.name||''}${c.company&&c.company!==c.name?' — '+c.company:''}${c.tax?' — MST '+c.tax:''}${c.email?' — '+c.email:''}`],[`Từ ngày ${vd(M.from)} đến ngày ${vd(M.to)}`],[],['Ngày','Chứng từ','Diễn giải','Phát sinh nợ','Đã thu','Số dư'],['','','Số dư đầu kỳ','','',x.open],...x.R.map(r=>[vd(r[0]),r[1],r[2],r[3]||'',r[4]||'',r[5]]),['','','Cộng phát sinh',x.dr,x.cr,''],['','','Số dư cuối kỳ','','',x.close]];
+ writeXL(`doi-chieu-${c.code||'kh'}-${M.to}.xlsx`,[['Đối chiếu',rows,[12,15,40,15,15,15],{head:6}]])}
 
 /* ---------- events ---------- */
 const ACT={
@@ -931,7 +995,7 @@ document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='oscan
  if(e.key==='Enter'&&e.target.id==='clkey'){e.preventDefault();cloudConnect();return}if(e.key==='Escape'){if($('#ask').classList.contains('on'))$('#askn').click();else if($('#ov').classList.contains('on'))closeModal()}});
 document.addEventListener('input',e=>{const t=e.target;
  if(t.dataset.f){F[t.dataset.f]=t.value;rerender();return}
- if(t.id==='company'){S.company=t.value;save();$('#co').textContent=S.company;return}
+ if(t.id==='company'||t.id==='companyTax'||t.id==='companyAddr'){S[t.id]=t.value;if(t.id==='company')$('#co').textContent=S.company;clearTimeout(window.__coT);window.__coT=setTimeout(save,600);return}
  const k=$('#ov').dataset.k;if(!M)return;
  if(k==='order')orderInput(t);else if(k==='pay')payInput(t);else if(k==='stmt')stmtInput(t);else if(k==='rec')recInput(t);else if(k==='adj')adjInput(t);else if(k==='exp')updExp();else if(k==='plan')planInput(t)});
 document.addEventListener('change',e=>{if(e.target.dataset.j==='pid'&&M){M.pid=e.target.value;M.actual='';$('#mb').innerHTML=adjHTML()}});
